@@ -12,7 +12,7 @@ The menu bar shows one number per tool with a small label, like `CL 64  CX 8  AG
 
 **Three themes.** Click the theme name in the footer to switch:
 - **Minimal** (default): dark glass, quiet periwinkle bars with a small mark at 80%.
-- **Matrix**: a calm phosphor terminal. Soft green on near-black, monospace, segmented bars, no animation.
+- **Matrix**: glowing green terminal text and block bars over falling code rain (drawn from scratch; animates only while the panel is open).
 - **Notebook**: handwritten on lined paper with pencil-hatched bars.
 
 - **Zero tokens.** Headroom never sends a prompt to any model.
