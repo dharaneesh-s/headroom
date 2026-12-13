@@ -68,7 +68,7 @@ enum Readers {
 
     // Claude Code: cached by hooks/claude-statusline.sh from the status line feed.
     static func claude() -> Provider {
-        var p = Provider(id: "claude", name: "Claude", short: "C", accent: Color(hex: 0xB79CFF))
+        var p = Provider(id: "claude", name: "Claude", short: "CL", accent: Color(hex: 0xB79CFF))
         let path = cacheDir + "/claude.json"
         guard let obj = json(path), let rl = obj["rate_limits"] as? [String: Any] else {
             p.note = "Open a Claude Code session to start tracking"
@@ -84,7 +84,7 @@ enum Readers {
 
     // Codex: rate limit snapshots inside ~/.codex/sessions/**/*.jsonl
     static func codex() -> Provider {
-        var p = Provider(id: "codex", name: "Codex", short: "X", accent: Color(hex: 0x6FD3FF))
+        var p = Provider(id: "codex", name: "Codex", short: "CX", accent: Color(hex: 0x6FD3FF))
         let root = home + "/.codex/sessions"
         var files: [(String, Date)] = []
         if let e = FileManager.default.enumerator(atPath: root) {
@@ -129,7 +129,7 @@ enum Readers {
 
     // Antigravity: `agy usage --json` (quota lookup, zero tokens). Cached 5 minutes.
     static func antigravity() -> Provider {
-        var p = Provider(id: "agy", name: "Antigravity", short: "A", accent: Color(hex: 0xFFC46B))
+        var p = Provider(id: "agy", name: "Antigravity", short: "AG", accent: Color(hex: 0xFFC46B))
         let cache = cacheDir + "/agy.json"
         var obj: [String: Any]? = nil
         if let m = mtime(cache), Date().timeIntervalSince(m) < 300 { obj = json(cache) }
@@ -428,6 +428,36 @@ struct Panel: View {
     }
 }
 
+// MARK: - Menu bar label
+
+/// Draws "CL 64  CX 8  AG 7" as a template image: tiny, lighter codes and clear numbers.
+/// Template images follow the menu bar's light/dark color automatically.
+func menuLabel(_ providers: [Provider]) -> NSImage {
+    let codeAttrs: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 8.5, weight: .semibold),
+        .foregroundColor: NSColor.black.withAlphaComponent(0.5),
+        .kern: 0.4,
+    ]
+    let numAttrs: [NSAttributedString.Key: Any] = [
+        .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium),
+        .foregroundColor: NSColor.black,
+    ]
+    let line = NSMutableAttributedString()
+    if providers.isEmpty { line.append(NSAttributedString(string: "–", attributes: numAttrs)) }
+    for (i, p) in providers.enumerated() {
+        if i > 0 { line.append(NSAttributedString(string: "   ", attributes: numAttrs)) }
+        line.append(NSAttributedString(string: p.short + " ", attributes: codeAttrs))
+        line.append(NSAttributedString(string: pct(p.worst), attributes: numAttrs))
+    }
+    let size = line.size()
+    let img = NSImage(size: NSSize(width: ceil(size.width), height: 16), flipped: false) { rect in
+        line.draw(at: NSPoint(x: 0, y: (rect.height - size.height) / 2))
+        return true
+    }
+    img.isTemplate = true
+    return img
+}
+
 // MARK: - App
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -466,9 +496,8 @@ struct HeadroomApp: App {
         MenuBarExtra {
             Panel().environmentObject(store)
         } label: {
-            // Quiet: just the numbers, Claude · Codex · Antigravity
-            Text(store.providers.isEmpty ? "–" : store.providers.map { pct($0.worst) }.joined(separator: " · "))
-                .monospacedDigit()
+            // CL 64  CX 8  AG 7 — small dim codes, numbers in front
+            Image(nsImage: menuLabel(store.providers))
         }
         .menuBarExtraStyle(.window)
     }
