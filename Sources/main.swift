@@ -368,7 +368,9 @@ struct Panel: View {
 let shortCodes = ["claude": "CL", "codex": "CX", "agy": "AG"]
 
 /// Template image so it follows the menu bar's light/dark color.
+/// The Matrix theme instead gets a small black pill with glowing green digits.
 func menuLabel(_ providers: [Provider], theme: AppTheme) -> NSImage {
+    if theme == .matrix { return matrixMenuLabel(providers) }
     let codeFont: NSFont
     let numFont: NSFont
     let codeAlpha: CGFloat
@@ -403,6 +405,45 @@ func menuLabel(_ providers: [Provider], theme: AppTheme) -> NSImage {
         return true
     }
     img.isTemplate = true
+    return img
+}
+
+func matrixMenuLabel(_ providers: [Provider]) -> NSImage {
+    let green = NSColor(red: 0, green: 1, blue: 0.255, alpha: 1)
+    let dim = NSColor(red: 0, green: 0.78, blue: 0.2, alpha: 1)
+    let glow = NSShadow()
+    glow.shadowColor = green.withAlphaComponent(0.9)
+    glow.shadowBlurRadius = 3
+    glow.shadowOffset = .zero
+    let codeFont = NSFont.monospacedSystemFont(ofSize: 8.5, weight: .medium)
+    let numFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .bold)
+    let line = NSMutableAttributedString()
+    for (i, p) in providers.enumerated() {
+        if i > 0 { line.append(NSAttributedString(string: "  ", attributes: [.font: numFont])) }
+        line.append(NSAttributedString(string: (shortCodes[p.id] ?? p.short) + " ",
+                                       attributes: [.font: codeFont, .foregroundColor: dim]))
+        let worst = p.worst ?? 0
+        let c = worst >= 90 ? NSColor(red: 1, green: 0.23, blue: 0.23, alpha: 1)
+              : worst >= 70 ? NSColor(red: 1, green: 0.82, blue: 0.25, alpha: 1) : green
+        let g = NSShadow(); g.shadowColor = c.withAlphaComponent(0.9); g.shadowBlurRadius = 3; g.shadowOffset = .zero
+        line.append(NSAttributedString(string: pct(p.worst), attributes: [.font: numFont, .foregroundColor: c, .shadow: g]))
+    }
+    if providers.isEmpty {
+        line.append(NSAttributedString(string: "--", attributes: [.font: numFont, .foregroundColor: green, .shadow: glow]))
+    }
+    let size = line.size()
+    let padX: CGFloat = 7, h: CGFloat = 18
+    let img = NSImage(size: NSSize(width: ceil(size.width) + padX * 2, height: h), flipped: false) { rect in
+        let pill = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
+        NSColor.black.withAlphaComponent(0.92).setFill()
+        pill.fill()
+        dim.withAlphaComponent(0.45).setStroke()
+        pill.lineWidth = 1
+        pill.stroke()
+        line.draw(at: NSPoint(x: padX, y: (h - size.height) / 2))
+        return true
+    }
+    img.isTemplate = false
     return img
 }
 
