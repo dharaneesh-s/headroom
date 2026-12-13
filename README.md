@@ -2,9 +2,9 @@
 
 A tiny native macOS menu bar app. Out of the box it shows how much of your AI coding limits you have left (**Claude Code**, **Codex** and **Antigravity**). Drop any script into its plugins folder and it gets its own menu bar item too.
 
-<img src="screenshot.png" width="280" alt="Headroom panel">
+<img src="screenshot.png" width="320" alt="Headroom panel">
 
-The menu bar shows one number per tool, each with its own small badge: a speech bubble marked CL for Claude, a code tag marked CX for Codex and a hovering pill marked AG for Antigravity. Click it to see the 5-hour and weekly limits for each tool, when each resets, and how much of the week you used today. It stays monochrome and only turns amber at 70% and red at 90%.
+Everything is handwritten, like a note on lined paper. The menu bar reads `cl 64  cx 8  ag 7` (Claude, Codex, Antigravity). Click it to see the 5-hour and weekly limits for each tool as pencil-hatched bars, when each resets, and how much of the week you used today. Ink turns orange at 70% and red pen at 90%.
 
 - **Zero tokens.** Headroom never sends a prompt to any model.
 - **Local first.** Claude and Codex numbers are read from files already on your Mac. Antigravity is read with `agy usage --json`, the same quota lookup as its `/usage` panel, at most every 5 minutes.

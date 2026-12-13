@@ -251,21 +251,26 @@ enum Daily {
     }
 }
 
-// MARK: - Theme
+// MARK: - Theme  (handwritten notebook)
 
 enum Theme {
-    static let bg = Color(hex: 0x141518)
-    static let text = Color.white.opacity(0.92)
-    static let dim = Color.white.opacity(0.45)
-    static let faint = Color.white.opacity(0.28)
-    static let track = Color.white.opacity(0.08)
+    static let paper = Color(hex: 0xF7F2E6)
+    static let rule = Color(hex: 0x9DB4D3).opacity(0.28)
+    static let margin = Color(hex: 0xE58A8A).opacity(0.45)
+    static let ink = Color(hex: 0x24304A)       // navy fountain-pen ink
+    static let pencil = Color(hex: 0x8C8676)    // soft graphite
+    static let redPen = Color(hex: 0xD2463C)
+    static let marker = Color(hex: 0xE08A1E)
 
-    /// Quiet by default; color only appears when it matters.
     static func level(_ p: Double?) -> Color {
-        guard let p else { return faint }
-        if p >= 90 { return Color(hex: 0xFF6B6B) }
-        if p >= 70 { return Color(hex: 0xF5B547) }
-        return Color.white.opacity(0.85)
+        guard let p else { return pencil }
+        if p >= 90 { return redPen }
+        if p >= 70 { return marker }
+        return ink
+    }
+
+    static func hand(_ size: CGFloat, bold: Bool = false) -> Font {
+        .custom(bold ? "Noteworthy-Bold" : "Noteworthy-Light", size: size)
     }
 }
 
@@ -310,53 +315,124 @@ func ago(_ d: Date?) -> String {
     return "\(s / 86400)d ago"
 }
 
-// MARK: - Views
+// MARK: - Hand-drawn pieces
 
-struct Glass: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .hudWindow
-        v.blendingMode = .behindWindow
-        v.state = .active
-        return v
+/// Tiny deterministic random numbers so each sketch looks the same on every redraw.
+struct Wobble {
+    var state: UInt64
+    init(_ seed: String) { state = UInt64(truncatingIfNeeded: seed.hashValue == 0 ? 7 : abs(seed.utf8.reduce(5381) { ($0 << 5) &+ $0 &+ Int($1) })) | 1 }
+    mutating func next() -> CGFloat {
+        state = state &* 6364136223846793005 &+ 1442695040888963407
+        return CGFloat((state >> 33) % 1000) / 1000   // 0..1
     }
-    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+    mutating func j(_ amount: CGFloat) -> CGFloat { (next() - 0.5) * 2 * amount }
 }
 
-struct Hairline: View {
+/// A slightly wobbly pen line from a to b.
+func sketchLine(_ a: CGPoint, _ b: CGPoint, _ w: inout Wobble, amount: CGFloat = 0.7) -> Path {
+    var p = Path()
+    p.move(to: CGPoint(x: a.x + w.j(amount), y: a.y + w.j(amount)))
+    let mid = CGPoint(x: (a.x + b.x) / 2 + w.j(amount), y: (a.y + b.y) / 2 + w.j(amount * 1.4))
+    p.addQuadCurve(to: CGPoint(x: b.x + w.j(amount), y: b.y + w.j(amount)), control: mid)
+    return p
+}
+
+/// Pencil box, hatched in ink up to the value.
+struct SketchBar: View {
     let value: Double?
+    let seed: String
+
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Theme.track)
-                if let v = value, v > 0 {
-                    Capsule().fill(Theme.level(v))
-                        .frame(width: max(3, geo.size.width * CGFloat(min(100, v) / 100)))
+        Canvas { ctx, size in
+            var w = Wobble(seed)
+            let W = size.width, H = size.height
+            // box outline, drawn twice like a quick pencil sketch
+            for pass in 0..<2 {
+                let o: CGFloat = pass == 0 ? 0 : 0.5
+                let corners = [CGPoint(x: 1, y: 1 + o), CGPoint(x: W - 1, y: 1), CGPoint(x: W - 1 - o, y: H - 1), CGPoint(x: 1 + o, y: H - 1)]
+                for i in 0..<4 {
+                    ctx.stroke(sketchLine(corners[i], corners[(i + 1) % 4], &w, amount: 0.5),
+                               with: .color(Theme.pencil.opacity(pass == 0 ? 0.7 : 0.35)), lineWidth: 0.9)
                 }
             }
+            // hatching
+            guard let v = value, v > 0 else { return }
+            let fill = max(3, (W - 3) * CGFloat(min(100, v) / 100))
+            ctx.clip(to: Path(CGRect(x: 1.5, y: 1.5, width: fill, height: H - 3)))
+            var x: CGFloat = -H
+            while x < fill + H {
+                ctx.stroke(sketchLine(CGPoint(x: x, y: H), CGPoint(x: x + H * 0.9, y: 0), &w, amount: 0.35),
+                           with: .color(Theme.level(v).opacity(0.85)), lineWidth: 1.25)
+                x += 2.6
+            }
         }
-        .frame(height: 3)
+        .frame(height: 9)
     }
 }
+
+/// A hand-drawn squiggle underline.
+struct Squiggle: View {
+    var body: some View {
+        Canvas { ctx, size in
+            var p = Path()
+            p.move(to: CGPoint(x: 0, y: size.height / 2))
+            var x: CGFloat = 0
+            var up = true
+            while x < size.width {
+                p.addQuadCurve(to: CGPoint(x: x + 6, y: size.height / 2),
+                               control: CGPoint(x: x + 3, y: up ? 0 : size.height))
+                x += 6
+                up.toggle()
+            }
+            ctx.stroke(p, with: .color(Theme.redPen.opacity(0.7)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
+        }
+        .frame(width: 60, height: 4)
+    }
+}
+
+/// Lined notebook paper with a red margin.
+struct Paper: View {
+    var body: some View {
+        Canvas { ctx, size in
+            ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Theme.paper))
+            var y: CGFloat = 30
+            while y < size.height {
+                var l = Path()
+                l.move(to: CGPoint(x: 0, y: y))
+                l.addLine(to: CGPoint(x: size.width, y: y))
+                ctx.stroke(l, with: .color(Theme.rule), lineWidth: 0.6)
+                y += 24
+            }
+            var m = Path()
+            m.move(to: CGPoint(x: 18, y: 0))
+            m.addLine(to: CGPoint(x: 18, y: size.height))
+            ctx.stroke(m, with: .color(Theme.margin), lineWidth: 0.8)
+        }
+    }
+}
+
+// MARK: - Views
 
 struct LimitRow: View {
     let w: UsageWindow
+    let seed: String
     var body: some View {
         HStack(spacing: 10) {
             Text(w.label == "5 hour" ? "5h" : "week")
-                .foregroundStyle(Theme.dim)
-                .frame(width: 30, alignment: .leading)
-            Hairline(value: w.used)
+                .font(Theme.hand(12))
+                .foregroundStyle(Theme.pencil)
+                .frame(width: 34, alignment: .leading)
+            SketchBar(value: w.used, seed: seed + w.label)
             Text(w.used == nil ? "–" : "\(pct(w.used))%")
-                .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                .font(Theme.hand(14, bold: true))
                 .foregroundStyle(Theme.level(w.used))
-                .frame(width: 36, alignment: .trailing)
+                .frame(width: 40, alignment: .trailing)
             Text(resetLabel(w.resetsAt))
-                .foregroundStyle(Theme.faint)
+                .font(Theme.hand(11))
+                .foregroundStyle(Theme.pencil)
                 .lineLimit(1).fixedSize()
-                .frame(width: 70, alignment: .trailing)
+                .frame(width: 74, alignment: .trailing)
         }
-        .font(.system(size: 10.5).monospacedDigit())
         .help(fullDate(w.resetsAt))
     }
 }
@@ -364,24 +440,23 @@ struct LimitRow: View {
 struct ToolRow: View {
     let p: Provider
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                HStack(spacing: 7) {
-                    Image(nsImage: glyph(p.id, size: 12)).renderingMode(.template).foregroundStyle(Theme.dim)
-                    Text(p.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
-                }
+                Text(p.name)
+                    .font(Theme.hand(17, bold: true))
+                    .foregroundStyle(Theme.ink)
                 Spacer()
                 if let t = p.today {
                     Text("today \(pct(t))%")
-                        .font(.system(size: 10.5).monospacedDigit())
-                        .foregroundStyle(Theme.dim)
+                        .font(Theme.hand(12))
+                        .foregroundStyle(Theme.pencil)
                         .help("Share of your weekly limit used since midnight")
                 }
             }
             if p.windows.isEmpty {
-                Text(p.note ?? "No data yet").font(.system(size: 10.5)).foregroundStyle(Theme.faint)
+                Text(p.note ?? "no data yet").font(Theme.hand(12)).foregroundStyle(Theme.pencil)
             }
-            ForEach(p.windows) { LimitRow(w: $0) }
+            ForEach(p.windows) { LimitRow(w: $0, seed: p.id) }
         }
     }
 }
@@ -392,18 +467,24 @@ struct Panel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(spacing: 20) { ForEach(store.providers) { ToolRow(p: $0) } }
-                .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 16)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("headroom")
+                    .font(Theme.hand(13, bold: true))
+                    .foregroundStyle(Theme.redPen.opacity(0.85))
+                Squiggle().padding(.top, 1)
+            }
+            .padding(.leading, 30).padding(.top, 12).padding(.bottom, 8)
 
-            Rectangle().fill(Theme.track).frame(height: 1)
+            VStack(spacing: 14) { ForEach(store.providers) { ToolRow(p: $0) } }
+                .padding(.leading, 30).padding(.trailing, 18).padding(.bottom, 14)
 
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 Button { store.refresh() } label: {
-                    Text(store.loading ? "Updating…" : "Updated \(ago(store.lastRefresh))")
+                    Text(store.loading ? "updating…" : "updated \(ago(store.lastRefresh))")
                 }
                 .help("Refresh now")
                 Spacer()
-                Button { NSWorkspace.shared.open(PluginHost.dir) } label: { Text("Plugins") }
+                Button { NSWorkspace.shared.open(PluginHost.dir) } label: { Text("plugins") }
                     .help("Open the plugins folder")
                 Button {
                     launchAtLogin.toggle()
@@ -411,144 +492,48 @@ struct Panel: View {
                         if launchAtLogin { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
                     } catch { launchAtLogin = SMAppService.mainApp.status == .enabled }
                 } label: {
-                    Text(launchAtLogin ? "At login ✓" : "At login")
+                    Text(launchAtLogin ? "at login ✓" : "at login")
                 }
                 .help("Start Headroom when you log in")
-                Button { NSApp.terminate(nil) } label: { Text("Quit") }
+                Button { NSApp.terminate(nil) } label: { Text("quit") }
                     .keyboardShortcut("q")
             }
             .buttonStyle(.plain)
-            .font(.system(size: 10.5))
-            .foregroundStyle(Theme.faint)
-            .padding(.horizontal, 18).padding(.vertical, 11)
+            .font(Theme.hand(11.5))
+            .foregroundStyle(Theme.pencil)
+            .padding(.leading, 30).padding(.trailing, 18).padding(.vertical, 10)
         }
-        .frame(width: 300)
-        .background {
-            if snapshotMode { Theme.bg } else { ZStack { Glass(); Theme.bg.opacity(0.35) } }
-        }
-        .environment(\.colorScheme, .dark)
+        .frame(width: 320)
+        .background(Paper())
+        .environment(\.colorScheme, .light)
         .onAppear { if !snapshotMode { store.refresh() } }
     }
 }
 
-// MARK: - Glyphs
-
-/// Headroom's own badges, drawn on a 20×14 grid with the tool's two letters cut out.
-/// Speech bubble = Claude (chat), code tag = Codex (code), hovering pill = Antigravity.
-/// One color, template-friendly. `size` is the height; width is 20/14 of it.
-func glyph(_ id: String, size: CGFloat = 14) -> NSImage {
-    let w = size * 20 / 14
-    let img = NSImage(size: NSSize(width: w, height: size), flipped: false) { _ in
-        guard let ctx = NSGraphicsContext.current else { return false }
-        let t = NSAffineTransform()
-        t.scale(by: size / 14)
-        t.concat()
-        NSColor.black.setFill()
-        NSColor.black.setStroke()
-
-        var letters = "?"
-        var center = NSPoint(x: 10, y: 7)
-        switch id {
-        case "claude":  // speech bubble
-            NSBezierPath(roundedRect: NSRect(x: 0.5, y: 3, width: 19, height: 10.5), xRadius: 4, yRadius: 4).fill()
-            let tail = NSBezierPath()
-            tail.move(to: NSPoint(x: 3.5, y: 3.5))
-            tail.line(to: NSPoint(x: 8, y: 3.5))
-            tail.line(to: NSPoint(x: 3, y: 0.3))
-            tail.close()
-            tail.fill()
-            letters = "CL"; center = NSPoint(x: 10, y: 8.25)
-        case "codex":   // code tag  < >
-            let tag = NSBezierPath()
-            tag.move(to: NSPoint(x: 0.4, y: 7))
-            tag.line(to: NSPoint(x: 4, y: 13.2))
-            tag.line(to: NSPoint(x: 16, y: 13.2))
-            tag.line(to: NSPoint(x: 19.6, y: 7))
-            tag.line(to: NSPoint(x: 16, y: 0.8))
-            tag.line(to: NSPoint(x: 4, y: 0.8))
-            tag.close()
-            tag.lineJoinStyle = .round
-            tag.lineWidth = 1.2
-            tag.fill()
-            tag.stroke()
-            letters = "CX"; center = NSPoint(x: 10, y: 7.7)
-        case "agy":     // pill hovering above two lift lines
-            NSBezierPath(roundedRect: NSRect(x: 1, y: 4, width: 18, height: 9.8), xRadius: 4.9, yRadius: 4.9).fill()
-            for x in [5.5, 11.5] as [CGFloat] {
-                NSBezierPath(roundedRect: NSRect(x: x, y: 0.6, width: 3, height: 1.4), xRadius: 0.7, yRadius: 0.7).fill()
-            }
-            letters = "AG"; center = NSPoint(x: 10, y: 8.9)
-        default:
-            NSBezierPath(roundedRect: NSRect(x: 1, y: 1, width: 18, height: 12), xRadius: 4, yRadius: 4).fill()
-        }
-
-        // cut the letters out of the shape
-        var font = NSFont.systemFont(ofSize: 7.6, weight: .heavy)
-        if let d = font.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: d, size: 7.6) { font = f }
-        let text = NSAttributedString(string: letters, attributes: [.font: font, .foregroundColor: NSColor.black, .kern: 0.2])
-        let sz = text.size()
-        ctx.cgContext.setBlendMode(.clear)
-        text.draw(at: NSPoint(x: center.x - sz.width / 2, y: center.y - sz.height / 2 + font.descender / 2 + 0.3))
-        ctx.cgContext.setBlendMode(.normal)
-        return true
-    }
-    img.isTemplate = true
-    return img
-}
-
 // MARK: - Menu bar label
 
-/// Draws "☁ 64  🤖 8  🎈 7" with Headroom's own glyphs as a template image,
-/// so it follows the menu bar's light/dark color automatically.
+/// Handwritten "cl 64  cx 8  ag 7" as a template image (follows light/dark menu bar).
 func menuLabel(_ providers: [Provider]) -> NSImage {
-    let numAttrs: [NSAttributedString.Key: Any] = [
-        .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium),
-        .foregroundColor: NSColor.black,
-    ]
-    let icon: CGFloat = 14, iconW = icon * 20 / 14, gap: CGFloat = 4, spacing: CGFloat = 10
-    let parts = providers.map { (glyph($0.id, size: icon), NSAttributedString(string: pct($0.worst), attributes: numAttrs)) }
-    var width: CGFloat = parts.reduce(0) { $0 + iconW + gap + ceil($1.1.size().width) }
-    width += CGFloat(max(0, parts.count - 1)) * spacing
-    if parts.isEmpty { width = 10 }
-    let img = NSImage(size: NSSize(width: width, height: 16), flipped: false) { rect in
-        var x: CGFloat = 0
-        for (g, num) in parts {
-            g.draw(in: NSRect(x: x, y: (rect.height - icon) / 2, width: iconW, height: icon))
-            x += iconW + gap
-            let sz = num.size()
-            num.draw(at: NSPoint(x: x, y: (rect.height - sz.height) / 2))
-            x += ceil(sz.width) + spacing
-        }
-        if parts.isEmpty {
-            NSAttributedString(string: "–", attributes: numAttrs).draw(at: .zero)
-        }
+    let codes = ["claude": "cl", "codex": "cx", "agy": "ag"]
+    let codeFont = NSFont(name: "Noteworthy-Light", size: 12) ?? .systemFont(ofSize: 11)
+    let numFont = NSFont(name: "Noteworthy-Bold", size: 14.5) ?? .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+    let line = NSMutableAttributedString()
+    if providers.isEmpty {
+        line.append(NSAttributedString(string: "–", attributes: [.font: numFont, .foregroundColor: NSColor.black]))
+    }
+    for (i, p) in providers.enumerated() {
+        if i > 0 { line.append(NSAttributedString(string: "   ", attributes: [.font: codeFont])) }
+        line.append(NSAttributedString(string: (codes[p.id] ?? p.short.lowercased()) + " ",
+                                       attributes: [.font: codeFont, .foregroundColor: NSColor.black.withAlphaComponent(0.6)]))
+        line.append(NSAttributedString(string: pct(p.worst), attributes: [.font: numFont, .foregroundColor: NSColor.black]))
+    }
+    let size = line.size()
+    let img = NSImage(size: NSSize(width: ceil(size.width), height: 18), flipped: false) { rect in
+        line.draw(at: NSPoint(x: 0, y: (rect.height - size.height) / 2))
         return true
     }
     img.isTemplate = true
     return img
-}
-
-/// Debug: `Headroom --glyphs out.png` renders the three glyphs large.
-func renderGlyphPreview(to path: String) {
-    let s: CGFloat = 120, sw = s * 20 / 14
-    let img = NSImage(size: NSSize(width: sw * 3 + 80, height: s + 40), flipped: false) { r in
-        NSColor(white: 0.08, alpha: 1).setFill()
-        r.fill()
-        for (i, id) in ["claude", "codex", "agy"].enumerated() {
-            let g = glyph(id, size: s)
-            let tinted = NSImage(size: g.size, flipped: false) { rr in
-                g.draw(in: rr)
-                NSColor.white.set()
-                rr.fill(using: .sourceAtop)
-                return true
-            }
-            tinted.draw(in: NSRect(x: 20 + CGFloat(i) * (sw + 20), y: 20, width: sw, height: s))
-        }
-        return true
-    }
-    if let tiff = img.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-        try? png.write(to: URL(fileURLWithPath: path))
-    }
 }
 
 // MARK: - App
@@ -564,10 +549,6 @@ struct HeadroomApp: App {
     @StateObject private var store = UsageStore()
 
     init() {
-        if let i = CommandLine.arguments.firstIndex(of: "--glyphs"), i + 1 < CommandLine.arguments.count {
-            renderGlyphPreview(to: CommandLine.arguments[i + 1])
-            exit(0)
-        }
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
             Self.snapshot(to: CommandLine.arguments[i + 1])
             exit(0)
@@ -587,13 +568,27 @@ struct HeadroomApp: App {
            let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
             try? png.write(to: URL(fileURLWithPath: path))
         }
+        // menu bar label preview, drawn on a light strip
+        let label = menuLabel(ps)
+        let strip = NSImage(size: NSSize(width: label.size.width + 24, height: 26), flipped: false) { r in
+            NSColor(white: 0.92, alpha: 1).setFill(); r.fill()
+            label.draw(in: NSRect(x: 12, y: 4, width: label.size.width, height: label.size.height))
+            return true
+        }
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(strip.size.width * 3), pixelsHigh: Int(strip.size.height * 3),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        rep.size = strip.size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        strip.draw(in: NSRect(origin: .zero, size: strip.size))
+        NSGraphicsContext.restoreGraphicsState()
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path.replacingOccurrences(of: ".png", with: "-menubar.png")))
     }
 
     var body: some Scene {
         MenuBarExtra {
             Panel().environmentObject(store)
         } label: {
-            // CL 64  CX 8  AG 7 — small dim codes, numbers in front
             Image(nsImage: menuLabel(store.providers))
         }
         .menuBarExtraStyle(.window)
