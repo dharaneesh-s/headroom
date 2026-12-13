@@ -41,15 +41,62 @@ private func hash(_ a: Int, _ b: Int, _ c: Int = 0) -> Int {
     return Int(h % 1_000_000)
 }
 
+/// Reports whether the hosting window is actually on screen, so animation can stop when it isn't.
+struct WindowVisibility: NSViewRepresentable {
+    @Binding var visible: Bool
+
+    final class Probe: NSView {
+        var onChange: ((Bool) -> Void)?
+        private var tokens: [NSObjectProtocol] = []
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            tokens.forEach(NotificationCenter.default.removeObserver)
+            tokens = []
+            guard let w = window else { onChange?(false); return }
+            let names: [Notification.Name] = [NSWindow.didChangeOcclusionStateNotification,
+                                              NSWindow.didBecomeKeyNotification,
+                                              NSWindow.didResignKeyNotification,
+                                              NSWindow.willCloseNotification]
+            for n in names {
+                tokens.append(NotificationCenter.default.addObserver(forName: n, object: w, queue: .main) { [weak self] note in
+                    self?.report(closing: note.name == NSWindow.willCloseNotification)
+                })
+            }
+            report(closing: false)
+        }
+
+        func report(closing: Bool) {
+            guard let w = window else { onChange?(false); return }
+            onChange?(!closing && w.isVisible && w.occlusionState.contains(.visible))
+        }
+
+        deinit { tokens.forEach(NotificationCenter.default.removeObserver) }
+    }
+
+    func makeNSView(context: Context) -> Probe {
+        let p = Probe()
+        p.onChange = { v in DispatchQueue.main.async { if visible != v { visible = v } } }
+        return p
+    }
+    func updateNSView(_ v: Probe, context: Context) {}
+}
+
 struct CodeRain: View {
+    @State private var visible = false
+
     var body: some View {
-        if snapshotMode {
-            RainCanvas(t: 7.3)
-        } else {
-            TimelineView(.animation(minimumInterval: 1.0 / 20)) { tl in
-                RainCanvas(t: tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
+        Group {
+            if snapshotMode {
+                RainCanvas(t: 7.3)
+            } else {
+                // 15 fps, and fully paused whenever the panel isn't on screen
+                TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !visible)) { tl in
+                    RainCanvas(t: tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
+                }
             }
         }
+        .background(WindowVisibility(visible: $visible))
     }
 }
 
@@ -60,6 +107,16 @@ struct RainCanvas: View {
             let cw: CGFloat = 12, ch: CGFloat = 13
             let cols = Int(size.width / cw) + 1
             let rows = Int(size.height / ch)
+            // resolve each glyph once per frame and reuse it
+            var cache: [Int: GraphicsContext.ResolvedText] = [:]
+            func glyph(_ idx: Int, _ tier: Int) -> GraphicsContext.ResolvedText {
+                let key = idx * 4 + tier
+                if let r = cache[key] { return r }
+                let color = tier == 0 ? MX.head : (tier == 1 ? MX.green : MX.mid)
+                let r = ctx.resolve(Text(String(rainChars[idx])).font(.system(size: 11, design: .monospaced)).foregroundColor(color))
+                cache[key] = r
+                return r
+            }
             for i in 0..<cols {
                 let speed = 4 + Double(hash(i, 1) % 70) / 10          // rows per second
                 let trail = 6 + hash(i, 2) % 16
@@ -68,13 +125,12 @@ struct RainCanvas: View {
                 for k in 0..<trail {
                     let r = headRow - k
                     guard r >= 0, r < rows else { continue }
-                    // characters flicker to a new glyph now and then
                     let flick = Int(t * (1 + Double(hash(i, r) % 4)))
-                    let c = rainChars[hash(i, r, flick) % rainChars.count]
-                    let color: Color = k == 0 ? MX.head : (k < 3 ? MX.green : MX.mid)
-                    let alpha = k == 0 ? 0.9 : 0.75 * (1 - Double(k) / Double(trail))
-                    ctx.draw(Text(String(c)).font(.system(size: 11, design: .monospaced)).foregroundColor(color.opacity(alpha)),
-                             at: CGPoint(x: CGFloat(i) * cw + cw / 2, y: CGFloat(r) * ch + ch / 2))
+                    let idx = hash(i, r, flick) % rainChars.count
+                    var c = ctx
+                    c.opacity = k == 0 ? 0.9 : 0.75 * (1 - Double(k) / Double(trail))
+                    c.draw(glyph(idx, k == 0 ? 0 : (k < 3 ? 1 : 2)),
+                           at: CGPoint(x: CGFloat(i) * cw + cw / 2, y: CGFloat(r) * ch + ch / 2))
                 }
             }
         }
@@ -159,6 +215,7 @@ struct MatrixPanel: View {
 
             VStack(spacing: 10) { ForEach(store.providers) { MXToolRow(p: $0) } }
                 .padding(.horizontal, 14)
+                .compositingGroup()
 
             Footer(font: MX.mono(10), color: MX.mid, lowercase: true)
                 .padding(8)
