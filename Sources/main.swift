@@ -189,7 +189,8 @@ final class UsageStore: ObservableObject {
     @Published var loading = false
     private var timer: Timer?
 
-    init() {
+    init(autoRefresh: Bool = true) {
+        guard autoRefresh else { return }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
@@ -222,18 +223,26 @@ final class UsageStore: ObservableObject {
 // MARK: - Theme
 
 enum Theme {
-    static let bg = Color(hex: 0x111318)
-    static let card = Color(hex: 0x1A1D24)
-    static let stroke = Color.white.opacity(0.06)
-    static let track = Color.white.opacity(0.07)
-    static let text = Color(hex: 0xE9ECF2)
-    static let dim = Color(hex: 0x8A91A0)
+    static let bg = Color(hex: 0x0D0F14)
+    static let tint = Color(hex: 0x0D0F14).opacity(0.62)
+    static let hairline = Color.white.opacity(0.07)
+    static let track = Color.white.opacity(0.08)
+    static let text = Color(hex: 0xF2F4F8)
+    static let dim = Color(hex: 0x8B93A3)
+    static let faint = Color(hex: 0x5C6372)
 
     static func level(_ p: Double?) -> Color {
-        guard let p else { return dim }
-        if p >= 90 { return Color(hex: 0xFF5C6C) }
-        if p >= 70 { return Color(hex: 0xFFB547) }
-        return Color(hex: 0x4BE0A1)
+        guard let p else { return faint }
+        if p >= 90 { return Color(hex: 0xFF5D6E) }
+        if p >= 70 { return Color(hex: 0xFFB648) }
+        return Color(hex: 0x46E3A6)
+    }
+
+    static func status(_ p: Double?) -> String {
+        guard let p else { return "No data" }
+        if p >= 90 { return "Almost out" }
+        if p >= 70 { return "Getting close" }
+        return "Plenty left"
     }
 }
 
@@ -245,14 +254,28 @@ extension Color {
     }
 }
 
-func countdown(_ d: Date?) -> String {
+var snapshotMode = false
+
+func pct(_ v: Double?) -> String { v.map { "\(Int($0.rounded()))" } ?? "–" }
+
+/// Short reset label: "8m", "3h 12m", or "Tue 4 PM" when more than a day away.
+func resetLabel(_ d: Date?) -> String {
     guard let d else { return "" }
     let s = Int(d.timeIntervalSinceNow)
-    if s <= 0 { return "resetting" }
-    let days = s / 86400, h = s % 86400 / 3600, m = s % 3600 / 60
-    if days > 0 { return "resets in \(days)d \(h)h" }
-    if h > 0 { return "resets in \(h)h \(m)m" }
-    return "resets in \(m)m"
+    if s <= 0 { return "now" }
+    if s < 3600 { return "\(s / 60)m" }
+    if s < 86400 { return "\(s / 3600)h \(s % 3600 / 60)m" }
+    let f = DateFormatter()
+    f.dateFormat = Calendar.current.component(.minute, from: d) == 0 ? "EEE h a" : "EEE h:mm a"
+    return f.string(from: d)
+}
+
+func fullDate(_ d: Date?) -> String {
+    guard let d else { return "" }
+    let f = DateFormatter()
+    f.dateStyle = .full
+    f.timeStyle = .short
+    return "Resets " + f.string(from: d)
 }
 
 func ago(_ d: Date?) -> String {
@@ -266,117 +289,266 @@ func ago(_ d: Date?) -> String {
 
 // MARK: - Views
 
-struct MeterBar: View {
+struct Glass: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .hudWindow
+        v.blendingMode = .behindWindow
+        v.state = .active
+        return v
+    }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+}
+
+struct Arc: View {
     let value: Double?
+    let width: CGFloat
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Theme.track)
-                Capsule()
-                    .fill(LinearGradient(colors: [Theme.level(value).opacity(0.75), Theme.level(value)],
-                                         startPoint: .leading, endPoint: .trailing))
-                    .frame(width: max(value == nil ? 0 : 6, geo.size.width * CGFloat(min(100, value ?? 0) / 100)))
-            }
+        ZStack {
+            Circle().stroke(Theme.track, lineWidth: width)
+            Circle()
+                .trim(from: 0, to: CGFloat(min(100, max(0, value ?? 0)) / 100))
+                .stroke(Theme.level(value), style: StrokeStyle(lineWidth: width, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .shadow(color: Theme.level(value).opacity(0.45), radius: 4)
         }
-        .frame(height: 6)
-        .animation(.easeOut(duration: 0.4), value: value)
     }
 }
 
-struct ProviderCard: View {
+/// Outer ring = week, inner ring = 5 hour, center = the higher of the two.
+struct Gauge: View {
     let p: Provider
+    var week: Double? { p.windows.first { $0.label == "Week" }?.used }
+    var five: Double? { p.windows.first { $0.label == "5 hour" }?.used }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Circle().fill(p.accent).frame(width: 8, height: 8)
-                Text(p.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
-                Spacer()
-                if let w = p.worst {
-                    Text("\(Int(w.rounded()))%")
-                        .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(Theme.level(w))
-                }
-            }
-            if let note = p.note, p.windows.isEmpty {
-                Text(note).font(.system(size: 11)).foregroundStyle(Theme.dim)
-            }
-            ForEach(p.windows) { w in
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text(w.label).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.dim)
-                        Spacer()
-                        Text(countdown(w.resetsAt)).font(.system(size: 10)).foregroundStyle(Theme.dim)
-                        Text(w.used.map { "\(Int($0.rounded()))%" } ?? "?")
-                            .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(Theme.text)
-                            .frame(width: 34, alignment: .trailing)
+        VStack(spacing: 9) {
+            ZStack {
+                Arc(value: week, width: 6)
+                Arc(value: five, width: 6).padding(10)
+                HStack(alignment: .firstTextBaseline, spacing: 1) {
+                    Text(pct(p.worst))
+                        .font(.system(size: 19, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(Theme.text)
+                    if p.worst != nil {
+                        Text("%").font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Theme.dim)
                     }
-                    MeterBar(value: w.used)
                 }
             }
-            if let u = p.updated, -u.timeIntervalSinceNow > 600 {
-                Text("data from \(ago(u))").font(.system(size: 10)).foregroundStyle(Theme.dim.opacity(0.8))
+            .frame(width: 74, height: 74)
+            HStack(spacing: 5) {
+                Circle().fill(p.accent).frame(width: 6, height: 6)
+                Text(p.name).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.text)
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.card))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.stroke))
+        .frame(maxWidth: .infinity)
+        .help("Outer ring: week · Inner ring: 5 hour")
+    }
+}
+
+struct Meter: View {
+    let value: Double?
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.track)
+                // warning marks at 70% and 90%
+                ForEach([0.7, 0.9], id: \.self) { m in
+                    Rectangle().fill(Color.white.opacity(0.14)).frame(width: 1, height: 4).offset(x: w * m)
+                }
+                if let v = value, v > 0 {
+                    Capsule()
+                        .fill(LinearGradient(colors: [Theme.level(v).opacity(0.7), Theme.level(v)],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(4, w * CGFloat(min(100, v) / 100)))
+                }
+            }
+        }
+        .frame(height: 4)
+    }
+}
+
+struct DetailRow: View {
+    let w: UsageWindow
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(w.label == "5 hour" ? "5h" : "Week")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(Theme.dim)
+                .frame(width: 32, alignment: .leading)
+            Meter(value: w.used)
+            Text(w.used == nil ? "–" : "\(pct(w.used))%")
+                .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(Theme.level(w.used))
+                .frame(width: 34, alignment: .trailing)
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.counterclockwise").font(.system(size: 8, weight: .semibold))
+                Text(resetLabel(w.resetsAt)).font(.system(size: 10.5).monospacedDigit())
+            }
+            .foregroundStyle(Theme.faint)
+            .lineLimit(1).fixedSize()
+            .frame(width: 82, alignment: .trailing)
+            .opacity(w.resetsAt == nil ? 0 : 1)
+        }
+        .help(fullDate(w.resetsAt))
+    }
+}
+
+struct ProviderSection: View {
+    let p: Provider
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Circle().fill(p.accent).frame(width: 6, height: 6)
+                Text(p.name.uppercased())
+                    .font(.system(size: 9.5, weight: .semibold)).tracking(0.8)
+                    .foregroundStyle(Theme.dim)
+                Spacer()
+                if let u = p.updated, -u.timeIntervalSinceNow > 600 {
+                    Text("seen \(ago(u))").font(.system(size: 9.5)).foregroundStyle(Theme.faint)
+                }
+                Text(Theme.status(p.worst))
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(Theme.level(p.worst))
+            }
+            if p.windows.isEmpty {
+                Text(p.note ?? "No data").font(.system(size: 11)).foregroundStyle(Theme.faint)
+            }
+            ForEach(p.windows) { DetailRow(w: $0) }
+        }
     }
 }
 
 struct Panel: View {
     @EnvironmentObject var store: UsageStore
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var spin = false
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Headroom").font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(Theme.text)
+        VStack(spacing: 0) {
+            // Header
+            HStack(alignment: .center) {
+                Text("Headroom")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Theme.text)
                 Spacer()
-                Text(store.loading ? "updating…" : "updated \(ago(store.lastRefresh))")
-                    .font(.system(size: 10)).foregroundStyle(Theme.dim)
-                Button { store.refresh() } label: {
-                    Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold))
+                Text(store.loading ? "Updating" : "Updated \(ago(store.lastRefresh))")
+                    .font(.system(size: 10)).foregroundStyle(Theme.faint)
+                Button {
+                    store.refresh()
+                    withAnimation(.easeInOut(duration: 0.6)) { spin.toggle() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 10, weight: .semibold))
+                        .rotationEffect(.degrees(spin ? 360 : 0))
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(Color.white.opacity(0.06)))
                 }
                 .buttonStyle(.plain).foregroundStyle(Theme.dim)
+                .help("Refresh now")
             }
-            ForEach(store.providers) { ProviderCard(p: $0) }
+            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 16)
+
+            // Rings
+            HStack(spacing: 0) { ForEach(store.providers) { Gauge(p: $0) } }
+                .padding(.horizontal, 10).padding(.bottom, 16)
+
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+
+            // Details
+            VStack(spacing: 14) { ForEach(store.providers) { ProviderSection(p: $0) } }
+                .padding(16)
+
+            Rectangle().fill(Theme.hairline).frame(height: 1)
+
+            // Footer
             HStack {
-                Toggle("Open at login", isOn: $launchAtLogin)
-                    .toggleStyle(.switch).controlSize(.mini)
-                    .font(.system(size: 11)).foregroundStyle(Theme.dim)
-                    .onChange(of: launchAtLogin) { on in
-                        do {
-                            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-                        } catch { launchAtLogin = SMAppService.mainApp.status == .enabled }
-                    }
+                Toggle(isOn: $launchAtLogin) {
+                    Text("Open at login").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                }
+                .toggleStyle(.switch).controlSize(.mini)
+                .onChange(of: launchAtLogin) { on in
+                    do {
+                        if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+                    } catch { launchAtLogin = SMAppService.mainApp.status == .enabled }
+                }
                 Spacer()
-                Button("Quit") { NSApp.terminate(nil) }
-                    .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Theme.dim)
+                Button { NSApp.terminate(nil) } label: {
+                    Text("Quit").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                }
+                .buttonStyle(.plain).keyboardShortcut("q")
             }
-            .padding(.top, 2)
+            .padding(.horizontal, 16).padding(.vertical, 10)
         }
-        .padding(14)
-        .frame(width: 300)
-        .background(Theme.bg)
-        .preferredColorScheme(.dark)
-        .onAppear { store.refresh() }
+        .frame(width: 340)
+        .background {
+            if snapshotMode { Theme.bg } else { ZStack { Glass(); Theme.tint } }
+        }
+        .environment(\.colorScheme, .dark)
+        .onAppear { if !snapshotMode { store.refresh() } }
     }
 }
+
+// MARK: - Menu bar label
+
+/// Three tiny vertical bars (Claude, Codex, Antigravity) + the highest percent.
+func menuBarImage(_ providers: [Provider]) -> NSImage {
+    let barW: CGFloat = 3, gap: CGFloat = 2, h: CGFloat = 14
+    let n = max(1, providers.count)
+    let size = NSSize(width: CGFloat(n) * barW + CGFloat(n - 1) * gap, height: h)
+    let img = NSImage(size: size, flipped: false) { _ in
+        for (i, p) in providers.enumerated() {
+            let x = CGFloat(i) * (barW + gap)
+            NSColor.labelColor.withAlphaComponent(0.25).setFill()
+            NSBezierPath(roundedRect: NSRect(x: x, y: 1, width: barW, height: h - 2), xRadius: 1.5, yRadius: 1.5).fill()
+            let f = CGFloat(min(100, p.worst ?? 0) / 100)
+            if f > 0 {
+                NSColor.labelColor.setFill()
+                NSBezierPath(roundedRect: NSRect(x: x, y: 1, width: barW, height: max(barW, (h - 2) * f)),
+                             xRadius: 1.5, yRadius: 1.5).fill()
+            }
+        }
+        return true
+    }
+    img.isTemplate = true
+    return img
+}
+
+// MARK: - App
 
 @main
 struct HeadroomApp: App {
     @StateObject private var store = UsageStore()
 
+    init() {
+        if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
+            Self.snapshot(to: CommandLine.arguments[i + 1])
+            exit(0)
+        }
+    }
+
+    @MainActor static func snapshot(to path: String) {
+        snapshotMode = true
+        let s = UsageStore(autoRefresh: false)
+        s.providers = [Readers.claude(), Readers.codex(), Readers.antigravity()]
+        s.lastRefresh = Date()
+        let r = ImageRenderer(content: Panel().environmentObject(s))
+        r.scale = 2
+        if let img = r.nsImage, let tiff = img.tiffRepresentation,
+           let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: path))
+        }
+    }
+
     var body: some Scene {
         MenuBarExtra {
             Panel().environmentObject(store)
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: store.worstOverall >= 90 ? "gauge.with.dots.needle.100percent"
-                                  : store.worstOverall >= 70 ? "gauge.with.dots.needle.67percent"
-                                  : "gauge.with.dots.needle.33percent")
-                Text(store.menuTitle).monospacedDigit()
+            HStack(spacing: 5) {
+                Image(nsImage: menuBarImage(store.providers))
+                Text(store.providers.isEmpty ? "–" : "\(pct(store.worstOverall))%").monospacedDigit()
             }
         }
         .menuBarExtraStyle(.window)
