@@ -1,10 +1,10 @@
 # Headroom
 
-A tiny native macOS menu bar app that shows how much of your AI coding limits you have left: **Claude Code**, **Codex** and **Antigravity**, all in one place.
+A tiny native macOS menu bar app. Out of the box it shows how much of your AI coding limits you have left (**Claude Code**, **Codex** and **Antigravity**). Drop any script into its plugins folder and it gets its own menu bar item too.
 
 <img src="screenshot.png" width="280" alt="Headroom panel">
 
-The menu bar shows one number per tool, like `64 · 8 · 7` (Claude · Codex · Antigravity). Click it to see each tool's closest limit, when it resets, and the other limit beside it. It stays monochrome and only turns amber at 70% and red at 90%.
+The menu bar shows one number per tool, like `64 · 8 · 7` (Claude · Codex · Antigravity). Click it to see the 5-hour and weekly limits for each tool, when each resets, and how much of the week you used today. It stays monochrome and only turns amber at 70% and red at 90%.
 
 - **Zero tokens.** Headroom never sends a prompt to any model.
 - **Local first.** Claude and Codex numbers are read from files already on your Mac. Antigravity is read with `agy usage --json`, the same quota lookup as its `/usage` panel, at most every 5 minutes.
@@ -42,14 +42,47 @@ This builds `Headroom.app`, copies it to `~/Applications` and opens it. Turn on 
 
 It also gives you a short status line in Claude Code, like `Opus · 5h 6% · wk 63%`. Claude numbers update whenever a Claude Code session is open. When a window's reset time passes, Headroom shows it as empty again.
 
+## Plugins
+
+Any executable script in `~/.config/headroom/plugins` gets its own menu bar item. Click **Plugins** in the panel to open the folder. New scripts show up within a few seconds.
+
+The file name sets how often it runs: `weather.10m.sh` runs every 10 minutes (`s`, `m`, `h` or `d`; default 5 minutes).
+
+What the script prints becomes the menu:
+
+```bash
+#!/bin/bash
+echo "651Gi | sfimage=internaldrive"        # menu bar title
+echo "---"                                    # everything below is the menu
+echo "Free space: 651Gi"
+echo "Open storage settings | href=x-apple.systempreferences:com.apple.settings.Storage"
+echo "Say hi | shell=say param1=hello"
+echo "More"
+echo "--A submenu item"                       # -- nests under the line above
+```
+
+Options go after a `|`:
+
+| Option | Does |
+|---|---|
+| `color=#ff6b6b` | Text color (hex, or `red`, `green`, `orange`…) |
+| `sfimage=name` | Adds an SF Symbol icon |
+| `font=Menlo size=12` | Font and size |
+| `href=URL` | Opens a link or app URL when clicked |
+| `shell=/path/or/command param1=… param2=…` | Runs a command when clicked (`bash=` works too) |
+| `refresh=true` | Re-runs the plugin after the click |
+| `disabled=true` | Greys the item out |
+
+The format is close to the classic menu bar plugin format, so many existing plugins work as they are. See `examples/` for a starter.
+
 ## Where data is kept
 
-`~/.cache/headroom/` holds the last Claude limits and the last Antigravity response. Delete it any time.
+`~/.cache/headroom/` holds the last Claude limits, the last Antigravity response, and the starting point for today's number. Delete it any time.
 
 ## Uninstall
 
 ```bash
-rm -rf ~/Applications/Headroom.app ~/.cache/headroom
+rm -rf ~/Applications/Headroom.app ~/.cache/headroom ~/.config/headroom
 ```
 
 Then remove the `statusLine` entry from `~/.claude/settings.json`.

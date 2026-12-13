@@ -11,7 +11,7 @@ mkdir -p "$APP/Contents/MacOS"
 
 swiftc -O -swift-version 5 -parse-as-library \
   -target "$(uname -m)-apple-macos13.0" \
-  Sources/main.swift -o "$APP/Contents/MacOS/Headroom"
+  Sources/*.swift -o "$APP/Contents/MacOS/Headroom"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

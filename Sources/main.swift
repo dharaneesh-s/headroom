@@ -23,6 +23,7 @@ struct Provider: Identifiable {
     var windows: [UsageWindow] = []
     var updated: Date? = nil
     var note: String? = nil
+    var today: Double? = nil   // weekly % used since midnight
 
     var worst: Double? { windows.compactMap(\.used).max() }
 }
@@ -201,9 +202,11 @@ final class UsageStore: ObservableObject {
         guard !loading else { return }
         loading = true
         Task.detached(priority: .utility) {
-            let result = [Readers.claude(), Readers.codex(), Readers.antigravity()]
+            var result = [Readers.claude(), Readers.codex(), Readers.antigravity()]
+            Daily.apply(&result)
+            let snapshot = result
             await MainActor.run {
-                self.providers = result
+                self.providers = snapshot
                 self.lastRefresh = Date()
                 self.loading = false
             }
@@ -218,6 +221,34 @@ final class UsageStore: ObservableObject {
     }
 
     var worstOverall: Double { providers.compactMap(\.worst).max() ?? 0 }
+}
+
+// MARK: - Today
+
+/// "Today" = how much of the weekly limit was used since midnight.
+/// Keeps the first weekly reading of each day as a baseline in ~/.cache/headroom/daily.json.
+enum Daily {
+    static let path = Readers.cacheDir + "/daily.json"
+
+    static func apply(_ ps: inout [Provider]) {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        let day = f.string(from: Date())
+        var saved = Readers.json(path) ?? [:]
+        if saved["day"] as? String != day { saved = ["day": day] }
+        var base = saved["base"] as? [String: Double] ?? [:]
+        for i in ps.indices {
+            guard let week = ps[i].windows.first(where: { $0.label == "Week" })?.used else { continue }
+            let id = ps[i].id
+            if base[id] == nil || week < base[id]! { base[id] = week }  // first reading today, or the week reset
+            ps[i].today = max(0, week - base[id]!)
+        }
+        saved["base"] = base
+        try? FileManager.default.createDirectory(atPath: Readers.cacheDir, withIntermediateDirectories: true)
+        if let d = try? JSONSerialization.data(withJSONObject: saved) {
+            FileManager.default.createFile(atPath: path, contents: d)
+        }
+    }
 }
 
 // MARK: - Theme
@@ -250,16 +281,24 @@ var snapshotMode = false
 
 func pct(_ v: Double?) -> String { v.map { "\(Int($0.rounded()))" } ?? "–" }
 
-/// "in 8m", "in 3h 12m", or "Tue 2 AM" when more than a day away.
+/// "8m", "3h 12m", or "Tue 2 AM" when more than a day away.
 func resetLabel(_ d: Date?) -> String {
     guard let d else { return "" }
     let s = Int(d.timeIntervalSinceNow)
     if s <= 0 { return "now" }
-    if s < 3600 { return "in \(s / 60)m" }
-    if s < 86400 { return "in \(s / 3600)h \(s % 3600 / 60)m" }
+    if s < 3600 { return "\(s / 60)m" }
+    if s < 86400 { return "\(s / 3600)h \(s % 3600 / 60)m" }
     let f = DateFormatter()
     f.dateFormat = Calendar.current.component(.minute, from: d) == 0 ? "EEE h a" : "EEE h:mm a"
     return f.string(from: d)
+}
+
+func fullDate(_ d: Date?) -> String {
+    guard let d else { return "" }
+    let f = DateFormatter()
+    f.dateStyle = .full
+    f.timeStyle = .short
+    return "Resets " + f.string(from: d)
 }
 
 func ago(_ d: Date?) -> String {
@@ -300,40 +339,46 @@ struct Hairline: View {
     }
 }
 
-/// One tool: name, the limit closest to running out, and a quiet line for the other.
+struct LimitRow: View {
+    let w: UsageWindow
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(w.label == "5 hour" ? "5h" : "week")
+                .foregroundStyle(Theme.dim)
+                .frame(width: 30, alignment: .leading)
+            Hairline(value: w.used)
+            Text(w.used == nil ? "–" : "\(pct(w.used))%")
+                .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                .foregroundStyle(Theme.level(w.used))
+                .frame(width: 36, alignment: .trailing)
+            Text(resetLabel(w.resetsAt))
+                .foregroundStyle(Theme.faint)
+                .lineLimit(1).fixedSize()
+                .frame(width: 70, alignment: .trailing)
+        }
+        .font(.system(size: 10.5).monospacedDigit())
+        .help(fullDate(w.resetsAt))
+    }
+}
+
 struct ToolRow: View {
     let p: Provider
-
-    var main: UsageWindow? { p.windows.max { ($0.used ?? -1) < ($1.used ?? -1) } }
-    var other: UsageWindow? { p.windows.first { $0.id != main?.id } }
-
-    func short(_ w: UsageWindow) -> String { w.label == "5 hour" ? "5h" : "week" }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .firstTextBaseline) {
-                Text(p.name)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.text)
+                Text(p.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
                 Spacer()
-                Text(main?.used == nil ? "–" : "\(pct(main?.used))%")
-                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(Theme.level(main?.used))
-            }
-            Hairline(value: main?.used)
-            HStack {
-                if let m = main {
-                    Text(m.resetsAt == nil ? short(m) : "\(short(m)) · resets \(resetLabel(m.resetsAt))")
-                } else {
-                    Text(p.note ?? "No data yet")
-                }
-                Spacer()
-                if let o = other {
-                    Text("\(short(o)) \(pct(o.used))%")
+                if let t = p.today {
+                    Text("today \(pct(t))%")
+                        .font(.system(size: 10.5).monospacedDigit())
+                        .foregroundStyle(Theme.dim)
+                        .help("Share of your weekly limit used since midnight")
                 }
             }
-            .font(.system(size: 10.5).monospacedDigit())
-            .foregroundStyle(Theme.dim)
+            if p.windows.isEmpty {
+                Text(p.note ?? "No data yet").font(.system(size: 10.5)).foregroundStyle(Theme.faint)
+            }
+            ForEach(p.windows) { LimitRow(w: $0) }
         }
     }
 }
@@ -355,14 +400,17 @@ struct Panel: View {
                 }
                 .help("Refresh now")
                 Spacer()
+                Button { NSWorkspace.shared.open(PluginHost.dir) } label: { Text("Plugins") }
+                    .help("Open the plugins folder")
                 Button {
                     launchAtLogin.toggle()
                     do {
                         if launchAtLogin { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
                     } catch { launchAtLogin = SMAppService.mainApp.status == .enabled }
                 } label: {
-                    Text(launchAtLogin ? "Starts at login ✓" : "Start at login")
+                    Text(launchAtLogin ? "At login ✓" : "At login")
                 }
+                .help("Start Headroom when you log in")
                 Button { NSApp.terminate(nil) } label: { Text("Quit") }
                     .keyboardShortcut("q")
             }
@@ -371,7 +419,7 @@ struct Panel: View {
             .foregroundStyle(Theme.faint)
             .padding(.horizontal, 18).padding(.vertical, 11)
         }
-        .frame(width: 280)
+        .frame(width: 300)
         .background {
             if snapshotMode { Theme.bg } else { ZStack { Glass(); Theme.bg.opacity(0.35) } }
         }
@@ -382,8 +430,14 @@ struct Panel: View {
 
 // MARK: - App
 
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let plugins = PluginHost()
+    func applicationDidFinishLaunching(_ notification: Notification) { plugins.start() }
+}
+
 @main
 struct HeadroomApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var store = UsageStore()
 
     init() {
@@ -396,7 +450,9 @@ struct HeadroomApp: App {
     @MainActor static func snapshot(to path: String) {
         snapshotMode = true
         let s = UsageStore(autoRefresh: false)
-        s.providers = [Readers.claude(), Readers.codex(), Readers.antigravity()]
+        var ps = [Readers.claude(), Readers.codex(), Readers.antigravity()]
+        Daily.apply(&ps)
+        s.providers = ps
         s.lastRefresh = Date()
         let r = ImageRenderer(content: Panel().environmentObject(s))
         r.scale = 2
