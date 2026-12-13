@@ -366,7 +366,10 @@ struct ToolRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .firstTextBaseline) {
-                Text(p.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+                HStack(spacing: 7) {
+                    Image(nsImage: glyph(p.id, size: 13)).renderingMode(.template).foregroundStyle(Theme.dim)
+                    Text(p.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+                }
                 Spacer()
                 if let t = p.today {
                     Text("today \(pct(t))%")
@@ -428,34 +431,124 @@ struct Panel: View {
     }
 }
 
-// MARK: - Menu bar label
+// MARK: - Glyphs
 
-/// Draws "CL 64  CX 8  AG 7" as a template image: tiny, lighter codes and clear numbers.
-/// Template images follow the menu bar's light/dark color automatically.
-func menuLabel(_ providers: [Provider]) -> NSImage {
-    let codeAttrs: [NSAttributedString.Key: Any] = [
-        .font: NSFont.systemFont(ofSize: 8.5, weight: .semibold),
-        .foregroundColor: NSColor.black.withAlphaComponent(0.5),
-        .kern: 0.4,
-    ]
-    let numAttrs: [NSAttributedString.Key: Any] = [
-        .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium),
-        .foregroundColor: NSColor.black,
-    ]
-    let line = NSMutableAttributedString()
-    if providers.isEmpty { line.append(NSAttributedString(string: "–", attributes: numAttrs)) }
-    for (i, p) in providers.enumerated() {
-        if i > 0 { line.append(NSAttributedString(string: "   ", attributes: numAttrs)) }
-        line.append(NSAttributedString(string: p.short + " ", attributes: codeAttrs))
-        line.append(NSAttributedString(string: pct(p.worst), attributes: numAttrs))
-    }
-    let size = line.size()
-    let img = NSImage(size: NSSize(width: ceil(size.width), height: 16), flipped: false) { rect in
-        line.draw(at: NSPoint(x: 0, y: (rect.height - size.height) / 2))
+/// Headroom's own little icons, drawn on a 13×13 grid and scaled.
+/// cloud = Claude, robot = Codex, balloon = Antigravity. One color, template-friendly.
+func glyph(_ id: String, size: CGFloat = 13) -> NSImage {
+    let img = NSImage(size: NSSize(width: size, height: size), flipped: false) { _ in
+        guard let ctx = NSGraphicsContext.current else { return false }
+        let t = NSAffineTransform()
+        t.scale(by: size / 13)
+        t.concat()
+        NSColor.black.setFill()
+        NSColor.black.setStroke()
+
+        func circle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> NSBezierPath {
+            NSBezierPath(ovalIn: NSRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+        }
+        func cut(_ path: NSBezierPath) {
+            ctx.compositingOperation = .clear
+            path.fill()
+            ctx.compositingOperation = .sourceOver
+        }
+
+        switch id {
+        case "claude":  // little cloud with dot eyes
+            circle(4.2, 5.6, 3.0).fill()
+            circle(7.2, 7.4, 3.6).fill()
+            circle(10.0, 5.4, 2.6).fill()
+            NSBezierPath(roundedRect: NSRect(x: 1.2, y: 2.6, width: 11.4, height: 3.4), xRadius: 1.7, yRadius: 1.7).fill()
+            cut(circle(5.4, 5.4, 0.85))
+            cut(circle(8.8, 5.4, 0.85))
+        case "codex":   // tiny robot face with antenna
+            NSBezierPath(roundedRect: NSRect(x: 1.5, y: 1.5, width: 10, height: 8.6), xRadius: 2.8, yRadius: 2.8).fill()
+            let stem = NSBezierPath()
+            stem.move(to: NSPoint(x: 6.5, y: 10))
+            stem.line(to: NSPoint(x: 6.5, y: 11.6))
+            stem.lineWidth = 1.1
+            stem.stroke()
+            circle(6.5, 12, 1.0).fill()
+            cut(circle(4.6, 6.3, 1.05))
+            cut(circle(8.4, 6.3, 1.05))
+            cut(NSBezierPath(roundedRect: NSRect(x: 5.2, y: 3.4, width: 2.6, height: 0.9), xRadius: 0.45, yRadius: 0.45))
+        case "agy":     // floating balloon with a shine
+            NSBezierPath(ovalIn: NSRect(x: 2.6, y: 3.6, width: 7.8, height: 9.0)).fill()
+            let knot = NSBezierPath()
+            knot.move(to: NSPoint(x: 5.7, y: 3.8))
+            knot.line(to: NSPoint(x: 7.3, y: 3.8))
+            knot.line(to: NSPoint(x: 6.5, y: 2.7))
+            knot.close()
+            knot.fill()
+            let string = NSBezierPath()
+            string.move(to: NSPoint(x: 6.5, y: 2.7))
+            string.curve(to: NSPoint(x: 6.2, y: 0.2), controlPoint1: NSPoint(x: 5.6, y: 1.9), controlPoint2: NSPoint(x: 7.2, y: 1.0))
+            string.lineWidth = 0.8
+            string.lineCapStyle = .round
+            string.stroke()
+            cut(NSBezierPath(ovalIn: NSRect(x: 4.1, y: 8.6, width: 1.5, height: 2.4)))
+        default:
+            circle(6.5, 6.5, 4).fill()
+        }
         return true
     }
     img.isTemplate = true
     return img
+}
+
+// MARK: - Menu bar label
+
+/// Draws "☁ 64  🤖 8  🎈 7" with Headroom's own glyphs as a template image,
+/// so it follows the menu bar's light/dark color automatically.
+func menuLabel(_ providers: [Provider]) -> NSImage {
+    let numAttrs: [NSAttributedString.Key: Any] = [
+        .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .medium),
+        .foregroundColor: NSColor.black,
+    ]
+    let icon: CGFloat = 13, gap: CGFloat = 3, spacing: CGFloat = 10
+    let parts = providers.map { (glyph($0.id, size: icon), NSAttributedString(string: pct($0.worst), attributes: numAttrs)) }
+    var width: CGFloat = parts.reduce(0) { $0 + icon + gap + ceil($1.1.size().width) }
+    width += CGFloat(max(0, parts.count - 1)) * spacing
+    if parts.isEmpty { width = 10 }
+    let img = NSImage(size: NSSize(width: width, height: 16), flipped: false) { rect in
+        var x: CGFloat = 0
+        for (g, num) in parts {
+            g.draw(in: NSRect(x: x, y: (rect.height - icon) / 2, width: icon, height: icon))
+            x += icon + gap
+            let sz = num.size()
+            num.draw(at: NSPoint(x: x, y: (rect.height - sz.height) / 2))
+            x += ceil(sz.width) + spacing
+        }
+        if parts.isEmpty {
+            NSAttributedString(string: "–", attributes: numAttrs).draw(at: .zero)
+        }
+        return true
+    }
+    img.isTemplate = true
+    return img
+}
+
+/// Debug: `Headroom --glyphs out.png` renders the three glyphs large.
+func renderGlyphPreview(to path: String) {
+    let s: CGFloat = 120
+    let img = NSImage(size: NSSize(width: s * 3 + 80, height: s + 40), flipped: false) { r in
+        NSColor(white: 0.08, alpha: 1).setFill()
+        r.fill()
+        for (i, id) in ["claude", "codex", "agy"].enumerated() {
+            let g = glyph(id, size: s)
+            let tinted = NSImage(size: g.size, flipped: false) { rr in
+                g.draw(in: rr)
+                NSColor.white.set()
+                rr.fill(using: .sourceAtop)
+                return true
+            }
+            tinted.draw(in: NSRect(x: 20 + CGFloat(i) * (s + 20), y: 20, width: s, height: s))
+        }
+        return true
+    }
+    if let tiff = img.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+        try? png.write(to: URL(fileURLWithPath: path))
+    }
 }
 
 // MARK: - App
@@ -471,6 +564,10 @@ struct HeadroomApp: App {
     @StateObject private var store = UsageStore()
 
     init() {
+        if let i = CommandLine.arguments.firstIndex(of: "--glyphs"), i + 1 < CommandLine.arguments.count {
+            renderGlyphPreview(to: CommandLine.arguments[i + 1])
+            exit(0)
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
             Self.snapshot(to: CommandLine.arguments[i + 1])
             exit(0)
