@@ -44,7 +44,7 @@ This builds `Headroom.app`, copies it to `~/Applications` and opens it. Turn on 
 shasum -a 256 -c Headroom.zip.sha256
 ```
 
-The app is ad-hoc signed, not notarized by Apple, so the first launch is blocked. Right-click `Headroom.app` → **Open**, or allow it in System Settings → Privacy & Security.
+The app is ad-hoc signed, not notarized by Apple, so macOS blocks the first launch. Open it once, then go to System Settings → Privacy & Security and click **Open Anyway** (on macOS 14 and earlier, right-click → **Open** also works). Building from source avoids this.
 
 ## Setup per tool
 
