@@ -1,4 +1,4 @@
-// Minimal theme (default): dark glass, monochrome, one quiet accent that warms up near a limit.
+// Minimal theme: dark glass, monochrome, one quiet accent that warms up near a limit.
 
 import SwiftUI
 import AppKit

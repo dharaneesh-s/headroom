@@ -1,4 +1,4 @@
-// Rain theme: glowing green terminal over falling code rain.
+// Phosphor theme (default): glowing green terminal over falling code rain.
 // The rain is drawn here from scratch (random half-width katakana + digits), dimmed behind
 // the numbers so they stay readable. It only animates while the panel is open.
 
@@ -86,17 +86,16 @@ struct CodeRain: View {
     @State private var visible = false
 
     var body: some View {
-        Group {
-            if snapshotMode {
-                RainCanvas(t: 7.3)
-            } else {
-                // 15 fps, and fully paused whenever the panel isn't on screen
-                TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !visible)) { tl in
-                    RainCanvas(t: tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
-                }
+        if snapshotMode {
+            // ImageRenderer can't draw AppKit views, so snapshots skip the visibility probe
+            RainCanvas(t: 7.3)
+        } else {
+            // 15 fps, and fully paused whenever the panel isn't on screen
+            TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !visible)) { tl in
+                RainCanvas(t: tl.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 10_000))
             }
+            .background(WindowVisibility(visible: $visible))
         }
-        .background(WindowVisibility(visible: $visible))
     }
 }
 
@@ -197,7 +196,7 @@ struct MXToolRow: View {
     }
 }
 
-struct MatrixPanel: View {
+struct PhosphorPanel: View {
     @EnvironmentObject var store: UsageStore
 
     var body: some View {

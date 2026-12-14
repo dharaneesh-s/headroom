@@ -2,18 +2,20 @@
 
 A tiny native macOS menu bar app. Out of the box it shows how much of your AI coding limits you have left (**Claude Code**, **Codex** and **Antigravity**). Drop any script into its plugins folder and it gets its own menu bar item too.
 
-<p>
-<img src="screenshot.png" width="300" alt="Minimal theme">
-<img src="screenshot-matrix.png" width="300" alt="Matrix theme">
-<img src="screenshot-notebook.png" width="300" alt="Notebook theme">
+<p align="center">
+<img src="screenshot-phosphor.png" width="460" alt="Headroom with the Phosphor theme: glowing green terminal over falling code rain">
 </p>
 
 The menu bar shows one number per tool with a small label, like `CL 64  CX 8  AG 7` (Claude, Codex, Antigravity). Click it to see the 5-hour and weekly limits for each tool, when each resets, and how much of the week you used today. Bars turn amber at 70% and red at 90%.
 
-**Three themes.** Click the theme name in the footer to switch:
-- **Minimal** (default): dark glass, quiet periwinkle bars with a small mark at 80%.
-- **Matrix**: glowing green terminal text and block bars over falling code rain (drawn from scratch; animates only while the panel is open).
-- **Notebook**: handwritten on lined paper with pencil-hatched bars.
+**Phosphor look.** Glowing green terminal text and block bars over falling code rain, with a matching green pill in the menu bar. The rain is drawn from scratch and only animates while the panel is open (15 fps, paused when hidden).
+
+Prefer something calmer? Click the theme name in the footer to switch to **Minimal** (dark glass, quiet bars) or **Notebook** (handwritten on lined paper). Your choice is remembered.
+
+<p>
+<img src="screenshot.png" width="280" alt="Minimal theme">
+<img src="screenshot-notebook.png" width="280" alt="Notebook theme">
+</p>
 
 - **Zero tokens.** Headroom never sends a prompt to any model.
 - **Local first.** Claude and Codex numbers are read from files already on your Mac. Antigravity is read with `agy usage --json`, the same quota lookup as its `/usage` panel, at most every 5 minutes.
@@ -22,9 +24,11 @@ The menu bar shows one number per tool with a small label, like `CL 64  CX 8  AG
 ## Requirements
 
 - macOS 13 or later
-- Xcode Command Line Tools (`xcode-select --install`)
+- Xcode Command Line Tools (`xcode-select --install`), only if building from source
 
 ## Install
+
+**Build from source (recommended).** You can read every line before it runs:
 
 ```bash
 git clone https://github.com/dharaneesh-s/headroom.git
@@ -32,7 +36,15 @@ cd headroom
 ./build.sh --install
 ```
 
-This builds `Headroom.app`, copies it to `~/Applications` and opens it. Turn on **Open at login** in the panel to keep it running.
+This builds `Headroom.app`, copies it to `~/Applications` and opens it. Turn on **Login** in the panel footer to start it when you log in.
+
+**Or download it.** Each [release](https://github.com/dharaneesh-s/headroom/releases/latest) has a `Headroom.zip` (Apple Silicon and Intel) built from that release's tagged source with `./build.sh --release`, plus its SHA-256. Check it before opening:
+
+```bash
+shasum -a 256 -c Headroom.zip.sha256
+```
+
+The app is ad-hoc signed, not notarized by Apple, so the first launch is blocked. Right-click `Headroom.app` → **Open**, or allow it in System Settings → Privacy & Security.
 
 ## Setup per tool
 

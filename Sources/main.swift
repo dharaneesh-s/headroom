@@ -295,7 +295,7 @@ func ago(_ d: Date?) -> String {
 }
 
 enum AppTheme: String, CaseIterable {
-    case minimal, matrix, notebook
+    case phosphor, minimal, notebook
     var next: AppTheme {
         let all = AppTheme.allCases
         return all[(all.firstIndex(of: self)! + 1) % all.count]
@@ -303,10 +303,10 @@ enum AppTheme: String, CaseIterable {
     var title: String { rawValue.capitalized }
 }
 
-/// Footer shared by both themes; each theme passes its own font and color.
+/// Footer shared by all themes; each theme passes its own font and color.
 struct Footer: View {
     @EnvironmentObject var store: UsageStore
-    @AppStorage("theme") private var theme = AppTheme.minimal.rawValue
+    @AppStorage("theme") private var theme = AppTheme.phosphor.rawValue
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     let font: Font
     let color: Color
@@ -322,10 +322,10 @@ struct Footer: View {
             }
             .help("Refresh now")
             Spacer()
-            Button { theme = (AppTheme(rawValue: theme) ?? .minimal).next.rawValue } label: {
-                Text(t((AppTheme(rawValue: theme) ?? .minimal).title)).fixedSize()
+            Button { theme = (AppTheme(rawValue: theme) ?? .phosphor).next.rawValue } label: {
+                Text(t((AppTheme(rawValue: theme) ?? .phosphor).title)).fixedSize()
             }
-            .help("Theme: click to switch to \((AppTheme(rawValue: theme) ?? .minimal).next.title)")
+            .help("Theme: click to switch to \((AppTheme(rawValue: theme) ?? .phosphor).next.title)")
             Button { NSWorkspace.shared.open(PluginHost.dir) } label: { Text(t("Plugins")).fixedSize() }
                 .help("Open the plugins folder")
             Button {
@@ -349,13 +349,13 @@ struct Footer: View {
 
 struct Panel: View {
     @EnvironmentObject var store: UsageStore
-    @AppStorage("theme") private var theme = AppTheme.minimal.rawValue
+    @AppStorage("theme") private var theme = AppTheme.phosphor.rawValue
 
     var body: some View {
         Group {
-            switch AppTheme(rawValue: theme) ?? .minimal {
+            switch AppTheme(rawValue: theme) ?? .phosphor {
             case .minimal: MinimalPanel()
-            case .matrix: MatrixPanel()
+            case .phosphor: PhosphorPanel()
             case .notebook: NotebookPanel()
             }
         }
@@ -368,13 +368,13 @@ struct Panel: View {
 let shortCodes = ["claude": "CL", "codex": "CX", "agy": "AG"]
 
 /// Template image so it follows the menu bar's light/dark color.
-/// The Matrix theme instead gets a small black pill with glowing green digits.
+/// The Phosphor theme (default) instead gets a small black pill with glowing green digits.
 func menuLabel(_ providers: [Provider], theme: AppTheme) -> NSImage {
-    if theme == .matrix { return matrixMenuLabel(providers) }
+    if theme == .phosphor { return phosphorMenuLabel(providers) }
     let codeFont: NSFont
     let numFont: NSFont
     let codeAlpha: CGFloat
-    if theme == .matrix {
+    if theme == .phosphor {
         codeFont = .monospacedSystemFont(ofSize: 9, weight: .regular)
         numFont = .monospacedSystemFont(ofSize: 12.5, weight: .semibold)
         codeAlpha = 0.55
@@ -408,7 +408,7 @@ func menuLabel(_ providers: [Provider], theme: AppTheme) -> NSImage {
     return img
 }
 
-func matrixMenuLabel(_ providers: [Provider]) -> NSImage {
+func phosphorMenuLabel(_ providers: [Provider]) -> NSImage {
     let green = NSColor(red: 0, green: 1, blue: 0.255, alpha: 1)
     let dim = NSColor(red: 0, green: 0.78, blue: 0.2, alpha: 1)
     let glow = NSShadow()
@@ -458,11 +458,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct HeadroomApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var store = UsageStore()
-    @AppStorage("theme") private var theme = AppTheme.minimal.rawValue
+    @AppStorage("theme") private var theme = AppTheme.phosphor.rawValue
 
     init() {
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
-            let t = AppTheme.allCases.first { CommandLine.arguments.contains("--\($0.rawValue)") } ?? .minimal
+            let t = AppTheme.allCases.first { CommandLine.arguments.contains("--\($0.rawValue)") } ?? .phosphor
             Self.snapshot(to: CommandLine.arguments[i + 1], theme: t)
             exit(0)
         }
@@ -478,7 +478,7 @@ struct HeadroomApp: App {
         let view = Group {
             switch theme {
             case .minimal: MinimalPanel()
-            case .matrix: MatrixPanel()
+            case .phosphor: PhosphorPanel()
             case .notebook: NotebookPanel()
             }
         }.environmentObject(s)
@@ -494,7 +494,7 @@ struct HeadroomApp: App {
         MenuBarExtra {
             Panel().environmentObject(store)
         } label: {
-            Image(nsImage: menuLabel(store.providers, theme: AppTheme(rawValue: theme) ?? .minimal))
+            Image(nsImage: menuLabel(store.providers, theme: AppTheme(rawValue: theme) ?? .phosphor))
         }
         .menuBarExtraStyle(.window)
     }
