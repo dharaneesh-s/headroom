@@ -10,7 +10,7 @@ APP=build/Headroom.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 
-VERSION=1.0.1
+VERSION=1.0.2
 compile() { swiftc -O -swift-version 5 -parse-as-library -target "$1-apple-macos13.0" Sources/*.swift -o "$2"; }
 
 if [[ "${1:-}" == "--release" ]]; then
@@ -32,7 +32,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>Headroom</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleVersion</key><string>3</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
 </dict>

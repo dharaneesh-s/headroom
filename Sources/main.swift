@@ -13,6 +13,8 @@ struct UsageWindow: Identifiable {
     let label: String
     let used: Double?      // percent 0–100
     let resetsAt: Date?
+    var group: String? = nil   // model group name, only when a tool has several groups
+    var startsGroup = false    // first row of its group: the panel shows the group name above it
 }
 
 struct Provider: Identifiable {
@@ -62,7 +64,7 @@ enum Readers {
 
     /// A window whose reset time has passed is empty again.
     static func window(_ label: String, _ used: Double?, _ reset: Date?) -> UsageWindow {
-        if let r = reset, r < Date() { return UsageWindow(label: label, used: 0, resetsAt: nil) }
+        if let r = reset, r < Date() { return UsageWindow(label: label, used: 0, resetsAt: nil) }  // already reset
         return UsageWindow(label: label, used: used, resetsAt: reset)
     }
 
@@ -109,6 +111,8 @@ enum Readers {
                     let label = mins == 300 ? "5 hour" : mins == 10080 ? "Week" : fallback
                     p.windows.append(window(label, num(b["used_percent"]), reset))
                 }
+                // some snapshots (e.g. limit_id "premium") carry no windows; keep looking
+                if p.windows.isEmpty { continue }
                 p.updated = modified
                 return p
             }
@@ -140,8 +144,10 @@ enum Readers {
         }
         if obj == nil { obj = json(cache) }  // stale is better than nothing
         let groups = ((obj?["command"] as? [String: Any])?["data"] as? [String: Any])?["groups"] as? [[String: Any]] ?? []
-        var seen = Set<String>()
+        // Models are grouped (e.g. Gemini, Claude) and each group has its own 5 hour and weekly limit.
+        var perGroup: [(name: String, windows: [UsageWindow])] = []
         for g in groups {
+            var ws: [UsageWindow] = []
             for b in g["buckets"] as? [[String: Any]] ?? [] {
                 let label: String
                 switch b["window"] as? String {
@@ -149,13 +155,24 @@ enum Readers {
                 case "weekly": label = "Week"
                 default: continue
                 }
-                if seen.contains(label) { continue }
-                seen.insert(label)
+                if ws.contains(where: { $0.label == label }) { continue }
                 let used = num(b["remaining_fraction"]).map { (1 - $0) * 100 }
-                p.windows.append(window(label, used, date(b["reset_time"])))
+                ws.append(window(label, used, date(b["reset_time"])))
             }
+            ws.sort { $0.label == "5 hour" && $1.label != "5 hour" }
+            if ws.isEmpty { continue }
+            var name = (g["name"] as? String) ?? "Models"
+            if name.hasSuffix(" Models") { name = String(name.dropLast(7)) }
+            perGroup.append((name, ws))
         }
-        p.windows.sort { $0.label == "5 hour" && $1.label != "5 hour" }
+        for (name, ws) in perGroup {
+            var ws = ws
+            if perGroup.count > 1 {   // one group: no names, same look as before
+                for i in ws.indices { ws[i].group = name }
+                ws[0].startsGroup = true
+            }
+            p.windows += ws
+        }
         p.updated = mtime(cache)
         if p.windows.isEmpty { p.note = "agy not found or not signed in" }
         return p
@@ -238,10 +255,15 @@ enum Daily {
         if saved["day"] as? String != day { saved = ["day": day] }
         var base = saved["base"] as? [String: Double] ?? [:]
         for i in ps.indices {
-            guard let week = ps[i].windows.first(where: { $0.label == "Week" })?.used else { continue }
-            let id = ps[i].id
-            if base[id] == nil || week < base[id]! { base[id] = week }  // first reading today, or the week reset
-            ps[i].today = max(0, week - base[id]!)
+            // each weekly limit keeps its own starting point; with several model groups, show the biggest jump
+            var today: Double? = nil
+            for w in ps[i].windows where w.label == "Week" {
+                guard let week = w.used else { continue }
+                let id = w.group.map { "\(ps[i].id):\($0)" } ?? ps[i].id
+                if base[id] == nil || week < base[id]! { base[id] = week }  // first reading today, or the week reset
+                today = max(today ?? 0, week - base[id]!)
+            }
+            ps[i].today = today
         }
         saved["base"] = base
         try? FileManager.default.createDirectory(atPath: Readers.cacheDir, withIntermediateDirectories: true)
@@ -374,11 +396,7 @@ func menuLabel(_ providers: [Provider], theme: AppTheme) -> NSImage {
     let codeFont: NSFont
     let numFont: NSFont
     let codeAlpha: CGFloat
-    if theme == .phosphor {
-        codeFont = .monospacedSystemFont(ofSize: 9, weight: .regular)
-        numFont = .monospacedSystemFont(ofSize: 12.5, weight: .semibold)
-        codeAlpha = 0.55
-    } else if theme == .notebook {
+    if theme == .notebook {
         codeFont = NSFont(name: "Noteworthy-Light", size: 12) ?? .systemFont(ofSize: 11)
         numFont = NSFont(name: "Noteworthy-Bold", size: 14.5) ?? .systemFont(ofSize: 13)
         codeAlpha = 0.6

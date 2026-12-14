@@ -165,7 +165,12 @@ struct NBToolRow: View {
             if p.windows.isEmpty {
                 Text(p.note ?? "no data yet").font(NB.hand(12)).foregroundStyle(NB.pencil)
             }
-            ForEach(p.windows) { NBLimitRow(w: $0, seed: p.id) }
+            ForEach(p.windows) { w in
+                if w.startsGroup, let g = w.group {
+                    Text(g).font(NB.hand(12)).foregroundStyle(NB.pencil).padding(.top, 2)
+                }
+                NBLimitRow(w: w, seed: p.id + (w.group ?? ""))
+            }
         }
     }
 }

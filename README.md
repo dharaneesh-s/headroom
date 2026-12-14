@@ -50,7 +50,7 @@ The app is ad-hoc signed, not notarized by Apple, so macOS blocks the first laun
 
 **Codex:** nothing to do. Headroom reads the limit snapshots Codex writes to `~/.codex/sessions`.
 
-**Antigravity:** nothing to do if `agy` is installed (`~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`) and signed in.
+**Antigravity:** nothing to do if `agy` is installed (`~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`) and signed in. Antigravity groups its models (for example Gemini and Claude), each with its own limits; if your plan has more than one group, each gets its own rows and the menu bar shows the one closest to its limit.
 
 **Claude Code:** Claude Code shares its limits with your status line command, so Headroom includes a small hook that saves them. Add this to `~/.claude/settings.json`:
 
@@ -61,7 +61,7 @@ The app is ad-hoc signed, not notarized by Apple, so macOS blocks the first laun
 }
 ```
 
-It also gives you a short status line in Claude Code, like `Opus · 5h 6% · wk 63%`. Claude numbers update whenever a Claude Code session is open. When a window's reset time passes, Headroom shows it as empty again.
+It also gives you a short status line in Claude Code, like `Opus · 5h 6% · wk 63%`. Claude Code shares the 5-hour and weekly limits, so those are what Headroom shows. Claude numbers update whenever a Claude Code session is open. When a window's reset time passes, Headroom shows it as empty again.
 
 ## Plugins
 

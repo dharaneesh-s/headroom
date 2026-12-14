@@ -98,7 +98,12 @@ struct MNToolRow: View {
             if p.windows.isEmpty {
                 Text(p.note ?? "No data yet").font(.system(size: 10.5)).foregroundStyle(MN.faint)
             }
-            ForEach(p.windows) { MNLimitRow(w: $0) }
+            ForEach(p.windows) { w in
+                if w.startsGroup, let g = w.group {
+                    Text(g).font(.system(size: 10.5, weight: .medium)).foregroundStyle(MN.faint).padding(.top, 2)
+                }
+                MNLimitRow(w: w)
+            }
         }
     }
 }

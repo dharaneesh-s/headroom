@@ -188,7 +188,12 @@ struct MXToolRow: View {
             if p.windows.isEmpty {
                 Text("// \(p.note?.uppercased() ?? "NO SIGNAL")").font(MX.mono(10)).foregroundStyle(MX.mid)
             }
-            ForEach(p.windows) { MXLimitRow(w: $0) }
+            ForEach(p.windows) { w in
+                if w.startsGroup, let g = w.group {
+                    Text("// \(g.uppercased())").font(MX.mono(10)).foregroundStyle(MX.mid).padding(.top, 2)
+                }
+                MXLimitRow(w: w)
+            }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 4).fill(Color.black.opacity(0.66)))
